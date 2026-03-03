@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Smart Paddy Doctor</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@latest/dist/teachablemachine-image.min.js"></script>
+</head>
+<body class="bg-gray-50 text-gray-900 font-sans">
+
+    <nav class="bg-white border-b border-gray-200 px-6 py-4 flex justify-between items-center">
+        <h1 class="text-xl font-bold text-green-700">🌾 Paddy Doctor</h1>
+        <div class="flex items-center gap-4">
+            <span id="user-email" class="text-sm text-gray-500">Checking user...</span>
+            <button id="logout-btn" class="text-sm font-bold text-red-600 hover:underline">Log Out</button>
+        </div>
+    </nav>
+
+    <main class="max-w-2xl mx-auto p-6 mt-8 bg-white rounded-3xl shadow-lg">
+        <div class="mb-6 border-2 border-dashed border-gray-300 rounded-3xl p-10 text-center cursor-pointer hover:bg-gray-50" onclick="document.getElementById('file-upload').click()">
+            <input type="file" id="file-upload" accept="image/*" class="hidden" onchange="handleImageUpload(event)">
+            <img id="image-preview" src="#" class="max-w-full h-48 mx-auto rounded-lg hidden">
+            <p id="upload-text" class="text-gray-500 mt-2">📸 Tap to Upload Crop Photo</p>
+        </div>
+
+        <button id="analyze-btn" onclick="predict()" disabled class="w-full bg-green-600 text-white font-bold py-3 rounded-xl disabled:bg-gray-300">
+            Analyze Crop
+        </button>
+
+        <p id="loading" class="hidden text-center text-green-600 mt-4 animate-pulse">Analyzing...</p>
+        <p id="error-message" class="hidden text-center text-red-600 mt-4 font-bold"></p>
+
+        <div id="result-container" class="hidden mt-8 pt-6 border-t">
+            <h2 id="stage-name" class="text-3xl font-bold text-center text-green-700 mb-2"></h2>
+            <p id="confidence-score" class="text-center text-gray-500 mb-6"></p>
+            <div class="p-4 bg-green-50 rounded-xl border border-green-100">
+                <h3 class="font-bold text-green-800">Recommendation:</h3>
+                <p id="action-advice" class="text-green-700 mt-1"></p>
+            </div>
+        </div>
+    </main>
+
+    <script type="module">
+        // 1. IMPORT FIREBASE (Auth & Database)
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-app.js";
+        import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-auth.js";
+        import { getFirestore, collection, addDoc } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
+
+        // 🚨 PASTE THE EXACT SAME FIREBASE CONFIG HERE 🚨
+        const firebaseConfig = {
+            apiKey: "YOUR_API_KEY",
+            authDomain: "YOUR_PROJECT.firebaseapp.com",
+            projectId: "YOUR_PROJECT_ID",
+            storageBucket: "YOUR_PROJECT.appspot.com",
+            messagingSenderId: "123456789",
+            appId: "YOUR_APP_ID"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+        let currentUser = null;
+
+        // 2. CHECK IF USER IS LOGGED IN
+        onAuthStateChanged(auth, (user) => {
+            if (user) {
+                currentUser = user;
+                document.getElementById('user-email').innerText = user.email;
+            } else {
+                window.location.href = "login.html"; // Kick them out if not logged in
+            }
+        });
+
+        // Logout
+        document.getElementById('logout-btn').addEventListener('click', () => {
+            signOut(auth).then(() => window.location.href = "login.html");
+        });
+
+        // ==========================================
+        // ⚙️ AI MODEL LOGIC (From your previous code)
+        // ==========================================
+        const URL = "https://teachablemachine.withgoogle.com/models/nwvoqVP-W/"; 
+        let model, maxPredictions;
+
+        window.onload = async () => {
+            const modelURL = URL + "model.json";
+            const metadataURL = URL + "metadata.json";
+            model = await tmImage.load(modelURL, metadataURL);
+            maxPredictions = model.getTotalClasses();
+        };
+
+        window.handleImageUpload = (event) => {
+            const file = event.target.files[0];
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    const img = document.getElementById('image-preview');
+                    img.src = e.target.result;
+                    img.classList.remove('hidden');
+                    document.getElementById('upload-text').classList.add('hidden');
+                    document.getElementById('analyze-btn').disabled = false;
+                }
+                reader.readAsDataURL(file);
+            }
+        };
+
+        window.predict = async () => {
+            document.getElementById('loading').classList.remove('hidden');
+            document.getElementById('result-container').classList.add('hidden');
+            
+            const prediction = await model.predict(document.getElementById('image-preview'));
+            let highestProb = 0;
+            let bestClass = "";
+
+            for (let i = 0; i < maxPredictions; i++) {
+                if (prediction[i].probability > highestProb) {
+                    highestProb = prediction[i].probability;
+                    bestClass = prediction[i].className;
+                }
+            }
+
+            document.getElementById('loading').classList.add('hidden');
+            
+            if (highestProb > 0.70) {
+                document.getElementById('stage-name').innerText = bestClass;
+                document.getElementById('confidence-score').innerText = `Confidence: ${(highestProb * 100).toFixed(1)}%`;
+                document.getElementById('action-advice').innerText = "Database advice will go here based on " + bestClass;
+                document.getElementById('result-container').classList.remove('hidden');
+
+                // 💾 SAVE RESULT TO FIREBASE DATABASE 💾
+                try {
+                    await addDoc(collection(db, "scans"), {
+                        userEmail: currentUser.email,
+                        diseaseStage: bestClass,
+                        confidence: highestProb,
+                        timestamp: new Date()
+                    });
+                    console.log("Scan saved to database!");
+                } catch (e) {
+                    console.error("Error saving document: ", e);
+                }
+
+            } else {
+                document.getElementById('error-message').innerText = "Image unclear. Please try again.";
+                document.getElementById('error-message').classList.remove('hidden');
+            }
+        };
+    </script>
+</body>
+</html>

@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin Dashboard - Smart Paddy</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-50 text-gray-900 font-sans antialiased">
+
+    <nav class="bg-indigo-900 text-white px-6 py-4 flex justify-between items-center shadow-md">
+        <div class="flex items-center gap-3">
+            <span class="text-2xl">👨‍💻</span>
+            <h1 class="text-xl font-bold tracking-wide">System Administrator Dashboard</h1>
+        </div>
+        <div class="flex items-center gap-6">
+            <span id="admin-email" class="text-indigo-200 text-sm font-medium">Verifying admin...</span>
+            <button id="logout-btn" class="bg-indigo-700 hover:bg-indigo-600 px-4 py-2 rounded-lg text-sm font-bold transition-colors">
+                Log Out
+            </button>
+        </div>
+    </nav>
+
+    <main class="max-w-7xl mx-auto px-6 py-10">
+        
+        <div class="flex justify-between items-end mb-8">
+            <div>
+                <h2 class="text-3xl font-extrabold text-gray-900 mb-2">Recent Crop Scans</h2>
+                <p class="text-gray-500">View and monitor all activity from farmers using the Smart Paddy App.</p>
+            </div>
+            <button id="refresh-btn" class="flex items-center gap-2 bg-white border border-gray-200 text-gray-700 px-4 py-2 rounded-lg shadow-sm hover:bg-gray-50 transition-colors font-medium">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+                Refresh Data
+            </button>
+        </div>
+
+        <div class="bg-white rounded-2xl shadow-lg border border-gray-100 overflow-hidden">
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse">
+                    <thead>
+                        <tr class="bg-gray-50 text-gray-600 text-sm uppercase tracking-wider border-b border-gray-200">
+                            <th class="px-6 py-4 font-semibold">Date & Time</th>
+                            <th class="px-6 py-4 font-semibold">User Email</th>
+                            <th class="px-6 py-4 font-semibold">Detected Stage / Issue</th>
+                            <th class="px-6 py-4 font-semibold">AI Confidence</th>
+                        </tr>
+                    </thead>
+                    <tbody id="table-body" class="divide-y divide-gray-100">
+                        <tr>
+                            <td colspan="4" class="px-6 py-10 text-center text-gray-500 italic">
+                                Loading database records...
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+    </main>
+
+    <script type="module">
+        // 1. IMPORT FIREBASE
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-app.js";
+        import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-auth.js";
+        import { getFirestore, collection, getDocs, query, orderBy } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
+
+        // 🚨 PASTE YOUR FIREBASE CONFIG HERE 🚨
+        // For Firebase JS SDK v7.20.0 and later, measurementId is optional
+    const firebaseConfig = {
+        apiKey: "AIzaSyBwnvDbKDnxi9YUJV6E8tA207EK_dbvZ1I",
+        authDomain: "paddy-doctor.firebaseapp.com",
+        projectId: "paddy-doctor",
+        storageBucket: "paddy-doctor.firebasestorage.app",
+        messagingSenderId: "329420091628",
+        appId: "1:329420091628:web:88a1b0f532e8c3417cf5c9",
+        measurementId: "G-5Q9KR9YCLG"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+
+        // 2. AUTHENTICATION CHECK (Admin Only)
+        onAuthStateChanged(auth, (user) => {
+            if (user) {
+                // Change this to whatever email you want to act as your admin account
+                if (user.email !== "admin@test.com") {
+                    alert("Access Denied. You are not an administrator.");
+                    window.location.href = "paddy.html"; 
+                } else {
+                    document.getElementById('admin-email').innerText = user.email;
+                    fetchData(); // Load the table data if verified
+                }
+            } else {
+                window.location.href = "login.html";
+            }
+        });
+
+        // 3. LOGOUT
+        document.getElementById('logout-btn').addEventListener('click', () => {
+            signOut(auth).then(() => window.location.href = "login.html");
+        });
+
+        // 4. FETCH DATA FROM FIRESTORE
+        async function fetchData() {
+            const tableBody = document.getElementById('table-body');
+            tableBody.innerHTML = '<tr><td colspan="4" class="px-6 py-8 text-center text-gray-500">Fetching records...</td></tr>';
+
+            try {
+                // Query the "scans" collection, ordering by newest first
+                const q = query(collection(db, "scans"), orderBy("timestamp", "desc"));
+                const querySnapshot = await getDocs(q);
+                
+                tableBody.innerHTML = ''; // Clear loading text
+
+                if (querySnapshot.empty) {
+                    tableBody.innerHTML = '<tr><td colspan="4" class="px-6 py-8 text-center text-gray-500">No scan records found in the database.</td></tr>';
+                    return;
+                }
+
+                querySnapshot.forEach((doc) => {
+                    const data = doc.data();
+                    
+                    // Format the timestamp
+                    let dateString = "Unknown Date";
+                    if (data.timestamp) {
+                        const dateObj = data.timestamp.toDate();
+                        dateString = dateObj.toLocaleString('en-US', { 
+                            month: 'short', day: 'numeric', year: 'numeric', 
+                            hour: '2-digit', minute: '2-digit' 
+                        });
+                    }
+
+                    // Format Confidence Badge
+                    const confPercentage = (data.confidence * 100).toFixed(1);
+                    let badgeColor = "bg-green-100 text-green-800";
+                    if (confPercentage < 80) badgeColor = "bg-yellow-100 text-yellow-800";
+                    if (confPercentage < 60) badgeColor = "bg-red-100 text-red-800";
+
+                    // Create Table Row
+                    const row = `
+                        <tr class="hover:bg-gray-50 transition-colors">
+                            <td class="px-6 py-4 text-sm text-gray-500">${dateString}</td>
+                            <td class="px-6 py-4 text-sm font-medium text-gray-900">${data.userEmail}</td>
+                            <td class="px-6 py-4 text-sm text-gray-700 font-semibold">${data.diseaseStage}</td>
+                            <td class="px-6 py-4">
+                                <span class="px-3 py-1 rounded-full text-xs font-bold ${badgeColor}">
+                                    ${confPercentage}%
+                                </span>
+                            </td>
+                        </tr>
+                    `;
+                    tableBody.innerHTML += row;
+                });
+
+            } catch (error) {
+                console.error("Error fetching documents: ", error);
+                tableBody.innerHTML = `<tr><td colspan="4" class="px-6 py-8 text-center text-red-500 font-bold">Error loading data. Check console.</td></tr>`;
+            }
+        }
+
+        // Attach refresh button
+        document.getElementById('refresh-btn').addEventListener('click', fetchData);
+
+    </script>
+</body>
+</html>
